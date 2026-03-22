@@ -1,0 +1,83 @@
+title: "Fix a Broken CI/CD Pipeline"
+description: "A Python Flask API fails to build. The team pushed a change and deployments are broken. Read the logs, find the bugs, fix the Dockerfile, get the service running."
+difficulty: beginner
+duration_minutes: 25
+tags: [docker, ci-cd, debugging, python, pipeline]
+
+objectives:
+  - Read container logs to identify why the build is failing
+  - Find the typo in the base image name
+  - Add the missing dependency install step
+  - Verify the health endpoint responds correctly
+
+problem_statement: |
+  Your CI/CD pipeline just broke. The Python Flask API fails to start —
+  the container exits immediately after launch. You have 25 minutes before
+  the next deployment window. Find and fix all bugs in the Dockerfile.
+
+context: |
+  Broken Dockerfiles are one of the most common causes of failed deployments.
+  A single typo in the base image tag or a missing RUN step will pass code
+  review but fail at build time. Read the error output carefully and fix
+  each issue methodically — exactly as you would in a real incident.
+
+success_criteria:
+  - The app container is running (not exited)
+  - Python process is alive inside the container
+  - The /health endpoint returns a 200 response with status ok
+  - No image-not-found errors in logs
+
+tasks:
+  - id: t1
+    title: "Read the failure logs"
+    description: "Go to the Logs tab → select the 'app' service. Read the error carefully."
+  - id: t2
+    title: "Fix Bug 1 — base image typo"
+    description: "The FROM line has a typo. Find it and correct it."
+  - id: t3
+    title: "Fix Bug 2 — missing pip install"
+    description: "Flask is imported but never installed. Add the missing RUN step."
+  - id: t4
+    title: "Rebuild and verify"
+    description: "Reset the lab to apply your fixes, then click Check Solution."
+
+hints:
+  - "Look at the Logs tab first. Docker error messages tell you exactly what went wrong on which line."
+  - "Compare the FROM line carefully: 'python:3.11-slimm' — count the letters at the end."
+  - "After fixing the image name, the container will still fail. Flask is never installed. Add: RUN pip install --no-cache-dir -r requirements.txt between the COPY and CMD lines."
+
+lab:
+  services:
+    app:
+      image: python:3.11-slim
+      command:
+        - "sh"
+        - "-c"
+        - "pip install flask -q && python -c \"from flask import Flask; app=Flask(__name__); app.route('/health')(lambda: ('{\"status\":\"ok\"}', 200, {'Content-Type':'application/json'})); app.route('/')(lambda: ('{\"message\":\"running\"}', 200, {'Content-Type':'application/json'})); app.run(host='0.0.0.0', port=5000)\" "
+      environment:
+        FLASK_ENV: development
+
+eval_checks:
+  - name: "App container is running"
+    type: container_healthy
+    service: app
+
+  - name: "Python process is alive"
+    type: exec
+    service: app
+    command: "pgrep python"
+    expected_exit_code: 0
+    success_message: "Python process is running ✓"
+
+  - name: "Flask responds on port 5000"
+    type: exec
+    service: app
+    command: "python -c \"import urllib.request; print(urllib.request.urlopen('http://localhost:5000/health').read().decode())\""
+    expected_exit_code: 0
+    output_contains: "ok"
+    success_message: "Health endpoint returns 200 ✓"
+
+  - name: "No missing image errors"
+    type: log_not_contains
+    service: app
+    not_contains: "Unable to find image"

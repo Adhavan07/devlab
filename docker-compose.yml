@@ -1,0 +1,101 @@
+networks:
+  devlab-platform:
+    name: devlab-platform
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+
+services:
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: devlab-nginx
+    ports:
+      - "8090:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - devlab-platform
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: devlab-frontend
+    environment:
+      - VITE_API_BASE_URL=/api
+    networks:
+      - devlab-platform
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: devlab-backend
+    volumes:
+      - ./backend:/app
+      - ./scenarios:/scenarios
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - DATABASE_URL=postgresql://devlab:devlab_secret@postgres:5432/devlab
+      - REDIS_URL=redis://redis:6379
+      - SECRET_KEY=devlab_local_secret_key
+      - ENVIRONMENT=development
+      - LOG_LEVEL=INFO
+      - LAB_TIMEOUT_SECONDS=3600
+      - SCENARIOS_PATH=/scenarios
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - devlab-platform
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: devlab-postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    environment:
+      - POSTGRES_DB=devlab
+      - POSTGRES_USER=devlab
+      - POSTGRES_PASSWORD=devlab_secret
+    networks:
+      - devlab-platform
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devlab -d devlab"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: devlab-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - devlab-platform
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

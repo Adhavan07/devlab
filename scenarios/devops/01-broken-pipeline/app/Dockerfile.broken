@@ -1,0 +1,13 @@
+# BROKEN DOCKERFILE — do not fix this file
+# The user must find these bugs and fix them in Dockerfile
+FROM python:3.11-slimm
+
+WORKDIR /app
+
+COPY requirements.txt .
+
+COPY app.py .
+
+EXPOSE 5000
+
+CMD ["python", "app.py"]
